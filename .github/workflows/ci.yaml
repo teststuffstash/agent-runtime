@@ -93,5 +93,10 @@ jobs:
           # The homelab-ephemeral runner image bakes nix + devbox (homelab FU-015); v0.15.0's
           # experimental installer exits 1 when nix is already present (#166).
           skip-nix-installation: "true"
+          # Pinned, never `latest` (homelab FU-240): the restored nix-store cache carries
+          # ~/.cache/devbox/bin/<ver>/, so a new upstream release put TWO binaries there and the
+          # action's `find … -name devbox | mv` failed (unit red since ~2026-11-23). 0.22.0 = the
+          # version that cache holds; a bump changes this line AND drops the nix-store cache.
+          devbox-version: "0.22.0"
       - name: devbox run ci
         run: devbox run ci
