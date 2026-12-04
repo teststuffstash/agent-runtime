@@ -87,17 +87,13 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
-        with:
-          enable-cache: "true"
-          # The homelab-ephemeral runner image bakes nix + devbox (homelab FU-015); v0.15.0's
-          # experimental installer exits 1 when nix is already present (#166).
-          skip-nix-installation: "true"
-          # Pinned, never `latest` (homelab FU-240): the runner's ~/.cache/devbox/bin already holds
-          # 0.22.0 at install time (origin unconfirmed — the arc-runner image bakes 0.21.0 in
-          # /usr/local/bin), so a different version leaves TWO binaries there and the action's
-          # `find … -name devbox | mv` fails (unit red since ~2026-11-23). Bump only together with
-          # whatever puts that version on the runner.
-          devbox-version: "0.22.0"
+      # No devbox install step (homelab FU-240): the homelab-ephemeral runner image bakes nix +
+      # devbox + a warm store (homelab docker/arc-runner/, FU-015), the same CLI the `ci` job's
+      # pin-only-lint step and every homelab workflow call directly ("CI builds via devbox run").
+      # jetify-com/devbox-install-action re-ran the upstream installer, which fetched a SECOND
+      # devbox beside the baked cache, so its `find ~/.cache/devbox/bin -name devbox | mv` saw two
+      # binaries and failed (unit red since ~2026-11-23). One CLI per runner, versioned in one place.
+      - name: devbox version (the runner image's baked CLI)
+        run: devbox version && (ls ~/.cache/devbox/bin || true)
       - name: devbox run ci
         run: devbox run ci
