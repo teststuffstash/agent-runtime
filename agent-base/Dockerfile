@@ -38,6 +38,24 @@ COPY --chown=devbox:devbox agent-base/devbox.json agent-base/devbox.lock ./
 USER devbox
 RUN devbox install
 
+# devbox's glibc-patch BUILDER, baked. A project that lists a search-index python (`python@3.15`;
+# devbox's PatchAuto patches every package named `python`) gets a generated glibc-patch flake whose
+# derivation's builder is `github:jetify-com/devbox/<THIS devbox's version>#default` — devbox
+# built FROM SOURCE, never in cache.nixos.org, so a ride must compile it, and its go-modules
+# fixed-output fetch dials proxy.golang.org, which the ride egress policy denies: `devbox install`
+# then dies with "Cannot build …-nix-shell-env.drv" after ~4 min of retries (homelab platform retro
+# r14, 2026-11-30: 1298 POLICY_DENIED drops to proxy.golang.org from openrouter-operator). Until
+# #196 this layer's own `python@3.11` built the builder as a side effect; the flake-ref python does
+# not, so it is built here on purpose. Same flake ref, same store path the runtime flake resolves.
+RUN set -eu; \
+    export PATH="$PATH:/home/devbox/.nix-profile/bin:/nix/var/nix/profiles/default/bin"; \
+    v="$(devbox version)"; \
+    nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths \
+      "github:jetify-com/devbox/${v}#packages.x86_64-linux.default" > /tmp/patch-builder; \
+    test -x "$(cat /tmp/patch-builder)/bin/devbox"; \
+    "$(cat /tmp/patch-builder)/bin/devbox" version | grep -qxF "$v"; \
+    echo "glibc-patch builder: $(cat /tmp/patch-builder)"
+
 # Put the harness profile on PATH for every shell/exec (interactive + headless). This is why the
 # base scripts always resolve THIS python/gh, never the cloned project's — a project's profile is
 # only on PATH inside `devbox run`.
