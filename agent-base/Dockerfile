@@ -15,9 +15,10 @@
 # Same scope/secrets/lifecycle either way; only the command differs.
 #
 # Base = the upstream devbox image (nix + devbox preinstalled, real Debian userland so `exec`
-# gives a shell). Floating tag for now; pin to a digest via Renovate once this lands (same
-# convention as sleep-tracking/Dockerfile).
-FROM jetpackio/devbox:latest
+# gives a shell). Version tag, not `latest` (homelab FU-240): the image's devbox is the CLI every
+# agent pod runs against the stacks' devbox.lock files, and it must equal the homelab runner image's
+# `ARG DEVBOX_VERSION` — homelab's Renovate moves both as the `devbox CLI` group.
+FROM jetpackio/devbox:0.23.0
 
 USER root
 RUN mkdir -p /opt/agent /work && chown -R devbox:devbox /opt/agent /work
