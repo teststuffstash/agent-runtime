@@ -170,11 +170,15 @@ jobs:
           set -euo pipefail
           VAR=AGENT_BASE_IMAGE; IMG="registry.teststuff.net/agent-base"; NEWREF="${IMG}:${TAG}"
           git clone --quiet --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository_owner }}/homelab.git" h && cd h
-          cur=$(grep -m1 "^${VAR}=" agents/images.env | cut -d= -f2-)
-          [ "$cur" = "$NEWREF" ] && { echo "images.env already ${VAR}=${NEWREF}"; exit 0; }
+          # The pin file moves to argocd/components/agent-images/ (one file every in-cluster consumer
+          # reads through a kustomize Component, homelab FU-328); write whichever exists so this lane
+          # works on both sides of the move.
+          PINF=argocd/components/agent-images/images.env; [ -f "$PINF" ] || PINF=agents/images.env
+          cur=$(grep -m1 "^${VAR}=" "$PINF" | cut -d= -f2-)
+          [ "$cur" = "$NEWREF" ] && { echo "$PINF already ${VAR}=${NEWREF}"; exit 0; }
           git config user.name "homelab-deploy[bot]"; git config user.email "homelab-deploy[bot]@users.noreply.github.com"
           git checkout -q -B deploy/agent-base
-          sed -i -E "s#^(${VAR}=).*#\1${NEWREF}#" agents/images.env
+          sed -i -E "s#^(${VAR}=).*#\1${NEWREF}#" "$PINF"
           # The prober's agent-base literal in the AgentStack composition rides the same pin (it cannot
           # source images.env; homelab FU-270 fork C, #2905) — one bump, both consumers.
           grep -qF "${IMG}:" argocd/resources/agentstack/composition.yaml \
