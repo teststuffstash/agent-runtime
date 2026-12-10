@@ -179,6 +179,14 @@ jobs:
           git config user.name "homelab-deploy[bot]"; git config user.email "homelab-deploy[bot]@users.noreply.github.com"
           git checkout -q -B deploy/agent-base
           sed -i -E "s#^(${VAR}=).*#\1${NEWREF}#" "$PINF"
+          # In the new layout the Component's kustomization.yaml carries the same pin for the kustomize images
+          # transformer (one flow-style line per image) — written in the same commit, matched by name.
+          if [ "$PINF" != agents/images.env ]; then
+            K=argocd/components/agent-images/kustomization.yaml
+            grep -qE "name: ${IMG}, newTag: " "$K" \
+              || { echo "::error::no '{ name: ${IMG}, newTag: … }' line in $K — refusing a half-bumped PR"; exit 1; }
+            sed -i -E "s#(name: ${IMG}, newTag: )[^ }]+#\1${TAG}#" "$K"
+          fi
           # The prober's agent-base literal in the AgentStack composition rides the same pin (it cannot
           # source images.env; homelab FU-270 fork C, #2905) — one bump, both consumers.
           grep -qF "${IMG}:" argocd/resources/agentstack/composition.yaml \
