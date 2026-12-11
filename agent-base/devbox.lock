@@ -564,7 +564,7 @@
         }
       }
     },
-    "ripgrep@latest": {
+    "ripgrep@15.2.0": {
       "last_modified": "2026-11-21T08:18:15Z",
       "resolved": "github:NixOS/nixpkgs/93a9ed0a866099a230ed5146a5bb7d16fd5c9b14#ripgrep",
       "source": "devbox-search",

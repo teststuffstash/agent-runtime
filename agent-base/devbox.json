@@ -5,7 +5,7 @@
     "opencode@latest",
     "gh@latest",
     "git@latest",
-    "ripgrep@latest",
+    "ripgrep@15.2.0",
     "curl@latest",
     "wget@latest",
     "jq@latest",
