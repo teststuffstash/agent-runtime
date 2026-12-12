@@ -1,0 +1,11 @@
+{
+  "issues": [
+    {
+      "package": "ripgrep",
+      "upstream": "BurntSushi/ripgrep#3642",
+      "since": "16.0.0",
+      "symptom": "two or more -g/--glob filters skip every file and rg prints \"No files were searched\" (exit 1, read as no matches)",
+      "workaround": "grep -rn, or rg with a single -g"
+    }
+  ]
+}
