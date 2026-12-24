@@ -76,13 +76,17 @@ ENV PATH=/opt/agent/.devbox/nix/profile/default/bin:$PATH
 #     path (no re-resolution — the devbox search index is not consulted).
 #   • claude-code — Anthropic's own release binary (homelab ADR-179), NOT nixpkgs: the nix package
 #     only re-fetched this same file, behind a channel that can sit a week. The binary is checked
-#     against the sha256 the stamp records for its version; when the stamp carries none for the
-#     version being built (a stamp still in the nix shape, or a one-off ARG override) the sum is
-#     that release's own manifest's. It runs behind a two-line wrapper that turns the self-updater
+#     against the sha256 the stamp records, and a stamp that records one for a DIFFERENT version
+#     than the one being built FAILS the build (a stale copy of the stamp, or a version override
+#     without its sum) — never a silent fall back to an unpinned sum. A one-off override names
+#     both: CLAUDE_CODE_VERSION + CLAUDE_CODE_SHA256. Only a stamp that records no sha256 at all
+#     (the nix-shaped entry, until homelab's first re-stamp) takes the sum from that release's
+#     own manifest. It runs behind a two-line wrapper that turns the self-updater
 #     and the install-location checks off — an image never updates itself (the nix wrapper did the
 #     same). It uses its built-in ripgrep; `ps` (its process-tree kill) is the procps in the image.
 ARG CLAUDE_CODE_VERSION=""
 ARG KUBECTL_VERSION=""
+ARG CLAUDE_CODE_SHA256=""
 ADD --chown=devbox:devbox https://raw.githubusercontent.com/teststuffstash/homelab/master/version-sets/devbox.lock /opt/agent/version-sets.lock
 RUN set -eu; \
     export PATH="$PATH:/home/devbox/.nix-profile/bin:/nix/var/nix/profiles/default/bin"; \
@@ -95,10 +99,16 @@ RUN set -eu; \
     cc="${CLAUDE_CODE_VERSION:-$(stamp claude-code version)}"; kc="${KUBECTL_VERSION:-$(stamp kubectl version)}"; \
     printf '%s\n' "$cc" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'; \
     rel="https://downloads.claude.ai/claude-code-releases/$cc"; \
-    sum=""; sumsrc="the stamp"; \
-    if [ "$(stamp claude-code version)" = "$cc" ]; then sum="$(stamp claude-code sha256)"; fi; \
+    sum="$CLAUDE_CODE_SHA256"; sumsrc="the CLAUDE_CODE_SHA256 build arg"; ssum="$(stamp claude-code sha256)"; \
+    if [ -z "$sum" ] && [ -n "$ssum" ]; then \
+      sumsrc="the stamp"; \
+      if [ "$(stamp claude-code version)" != "$cc" ]; then \
+        echo "claude-code $cc is not the version the stamp pins a sha256 for ($(stamp claude-code version)) — a stale stamp copy, or an override without CLAUDE_CODE_SHA256" >&2; exit 1; \
+      fi; \
+      sum="$ssum"; \
+    fi; \
     if [ -z "$sum" ]; then \
-      sumsrc="the release manifest"; \
+      sumsrc="the release manifest (the stamp records no sha256)"; \
       curl -fsSL --retry 3 -o /tmp/claude-manifest.json "$rel/manifest.json"; \
       test "$(jq -r .version /tmp/claude-manifest.json)" = "$cc"; \
       sum="$(jq -er '.platforms["linux-x64"].checksum' /tmp/claude-manifest.json)"; \
