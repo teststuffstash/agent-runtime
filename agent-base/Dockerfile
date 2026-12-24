@@ -21,7 +21,9 @@
 FROM jetpackio/devbox:0.23.1
 
 USER root
-RUN mkdir -p /opt/agent /work && chown -R devbox:devbox /opt/agent /work
+# procps: `ps`, which Claude Code's process-tree kill needs (the nix package used to carry its own).
+RUN mkdir -p /opt/agent /work && chown -R devbox:devbox /opt/agent /work \
+    && apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
 
 # Materialize the harness layer from the committed lock → deterministic goose/opencode versions.
 # This layer is TWO things, not just a cache-warm: (1) the PLATFORM interpreter/toolchain that the
@@ -65,30 +67,55 @@ ENV PATH=/opt/agent/.devbox/nix/profile/default/bin:$PATH
 # members of sets that must agree across the worker (this image), the coordinator/reviewer
 # (agent-coordinator) and the seat — and kubectl must stay bounded to the fleet's Kubernetes minor,
 # which this repo's `kubectl@latest` is not. Both therefore come from ONE homelab file,
-# `version-sets/devbox.lock` (stamped by the same weekly devbox-update pass that re-resolves
-# agent-base/devbox.lock): its exact flake refs are built (claude-code is unfree, so not in the
-# binary cache — devbox builds it the same way) and must land on the stamp's store paths (no
-# re-resolution — the devbox search index is not consulted), then are linked into a version-set bin dir
-# that SHADOWS the harness profile. The build passes CLAUDE_CODE_VERSION / KUBECTL_VERSION as ARGs
-# (build-image.yaml sparse-fetches the stamp); the realised binaries must report them. An EMPTY ARG
-# is filled from the same stamp (the ADD), so ci.yaml and a bare build are pinned too.
+# `version-sets/devbox.lock` (the stamp, written by homelab's weekly devbox-update), and land in a
+# version-set bin dir that SHADOWS the harness profile. The build passes CLAUDE_CODE_VERSION /
+# KUBECTL_VERSION as ARGs (build-image.yaml sparse-fetches the stamp); the installed binaries must
+# report them. An EMPTY ARG is filled from the same stamp (the ADD), so ci.yaml and a bare build are
+# pinned too.
+#   • kubectl — the stamp's exact nixpkgs flake ref, built and required to land on the stamp's store
+#     path (no re-resolution — the devbox search index is not consulted).
+#   • claude-code — Anthropic's own release binary (homelab ADR-179), NOT nixpkgs: the nix package
+#     only re-fetched this same file, behind a channel that can sit a week. The binary is checked
+#     against the sha256 the stamp records for its version; when the stamp carries none for the
+#     version being built (a stamp still in the nix shape, or a one-off ARG override) the sum is
+#     that release's own manifest's. It runs behind a two-line wrapper that turns the self-updater
+#     and the install-location checks off — an image never updates itself (the nix wrapper did the
+#     same). It uses its built-in ripgrep; `ps` (its process-tree kill) is the procps in the image.
 ARG CLAUDE_CODE_VERSION=""
 ARG KUBECTL_VERSION=""
 ADD --chown=devbox:devbox https://raw.githubusercontent.com/teststuffstash/homelab/master/version-sets/devbox.lock /opt/agent/version-sets.lock
 RUN set -eu; \
     export PATH="$PATH:/home/devbox/.nix-profile/bin:/nix/var/nix/profiles/default/bin"; \
-    mkdir -p /opt/agent/version-set/bin; \
-    stamp() { jq -er --arg t "$1" --arg f "$2" '.packages | to_entries[] | select(.key | startswith($t + "@")) | .value | if $f == "ref" then .resolved elif $f == "path" then .systems["x86_64-linux"].store_path else .version end' /opt/agent/version-sets.lock; }; \
-    for t in claude-code kubectl; do \
-      out="$(stamp "$t" path)"; \
-      NIXPKGS_ALLOW_UNFREE=1 nix --extra-experimental-features 'nix-command flakes' build --impure --no-link --print-out-paths "$(stamp "$t" ref)" > /tmp/vs-out; \
-      grep -qxF "$out" /tmp/vs-out; \
-      for b in "$out"/bin/*; do ln -sf "$b" /opt/agent/version-set/bin/; done; \
-    done; \
+    mkdir -p /opt/agent/version-set/bin /opt/agent/version-set/libexec; \
+    stamp() { jq -er --arg t "$1" --arg f "$2" '.packages | to_entries[] | select(.key | startswith($t + "@")) | .value | if $f == "ref" then .resolved elif $f == "path" then .systems["x86_64-linux"].store_path elif $f == "sha256" then (.systems["x86_64-linux"].sha256 // "") else .version end' /opt/agent/version-sets.lock; }; \
+    out="$(stamp kubectl path)"; \
+    nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths "$(stamp kubectl ref)" > /tmp/vs-out; \
+    grep -qxF "$out" /tmp/vs-out; \
+    for b in "$out"/bin/*; do ln -sf "$b" /opt/agent/version-set/bin/; done; \
     cc="${CLAUDE_CODE_VERSION:-$(stamp claude-code version)}"; kc="${KUBECTL_VERSION:-$(stamp kubectl version)}"; \
+    printf '%s\n' "$cc" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'; \
+    rel="https://downloads.claude.ai/claude-code-releases/$cc"; \
+    sum=""; sumsrc="the stamp"; \
+    if [ "$(stamp claude-code version)" = "$cc" ]; then sum="$(stamp claude-code sha256)"; fi; \
+    if [ -z "$sum" ]; then \
+      sumsrc="the release manifest"; \
+      curl -fsSL --retry 3 -o /tmp/claude-manifest.json "$rel/manifest.json"; \
+      test "$(jq -r .version /tmp/claude-manifest.json)" = "$cc"; \
+      sum="$(jq -er '.platforms["linux-x64"].checksum' /tmp/claude-manifest.json)"; \
+    fi; \
+    printf '%s\n' "$sum" | grep -qxE '[0-9a-f]{64}'; \
+    curl -fsSL --retry 3 -o /opt/agent/version-set/libexec/claude "$rel/linux-x64/claude"; \
+    echo "$sum  /opt/agent/version-set/libexec/claude" | sha256sum -c -; \
+    chmod 755 /opt/agent/version-set/libexec/claude; \
+    printf '%s\n' '#!/bin/sh' '# The version-set claude (Dockerfile §VERSION SETS): the image is the pin, so no self-update.' \
+      'export DISABLE_AUTOUPDATER=1 DISABLE_INSTALLATION_CHECKS=1' \
+      'exec /opt/agent/version-set/libexec/claude "$@"' > /opt/agent/version-set/bin/claude; \
+    chmod 755 /opt/agent/version-set/bin/claude; \
+    rm -f /tmp/claude-manifest.json /tmp/vs-out; \
+    command -v ps >/dev/null; \
     /opt/agent/version-set/bin/claude --version | grep -qF "$cc"; \
     /opt/agent/version-set/bin/kubectl version --client | grep -qF "v${kc#v}"; \
-    echo "version set: claude-code $cc, kubectl ${kc#v}"
+    echo "version set: claude-code $cc (sha256 from $sumsrc), kubectl ${kc#v}"
 ENV PATH=/opt/agent/version-set/bin:$PATH
 
 USER root
