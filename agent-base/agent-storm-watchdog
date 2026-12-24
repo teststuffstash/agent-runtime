@@ -298,9 +298,11 @@ GRACE_S="${STORM_GRACE_S:-15}"
 PAT='authentication failed|401 unauthorized|403 forbidden|invalid api key|no auth credentials|invalid_api_key|insufficient (credit|quota|fund)|require[sd]? more credit|payment required|402 payment|quota exceeded|budget exceeded|out of credit'
 
 # SIGTERM the HARNESS only — never the shell pipeline, so tee/agent-finalize still run.
-# claude harness (FU-066) storms the same way on a dead ref/proxy. nixpkgs wraps the
-# bun-compiled binary (makeBinaryWrapper), so the kernel comm name is `.claude-wrapped`,
-# NOT `claude` — match both (reviewer finding, agent-runtime#14).
+# claude harness (FU-066) storms the same way on a dead ref/proxy. The version-set claude is
+# Anthropic's release binary behind a sh wrapper that `exec`s it, so its kernel comm name is
+# `claude` — the line that kills the DEFAULT harness. `.claude-wrapped` is the nixpkgs build's
+# name (makeBinaryWrapper; still in the harness profile, and any image built before #212) —
+# match both (reviewer finding, agent-runtime#14).
 terminate_harness() { # <why>
   echo "AGENT_STORM_WATCHDOG: $1 — terminating the harness"
   pkill -TERM -x goose 2>/dev/null
