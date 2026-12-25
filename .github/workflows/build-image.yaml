@@ -153,7 +153,7 @@ jobs:
           if [ -n "${{ secrets.DEPLOY_APP_ID }}" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
             echo "::warning::DEPLOY_APP_ID unset — skipping images.env bump (run 'devbox run github-tofu apply' + install homelab-deploy on homelab)"
             echo "ok=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         if: steps.gate.outputs.ok == 'true'
         id: hl
         with:
