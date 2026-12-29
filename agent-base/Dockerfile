@@ -18,7 +18,7 @@
 # gives a shell). Version tag, not `latest` (homelab FU-240): the image's devbox is the CLI every
 # agent pod runs against the stacks' devbox.lock files, and it must equal the homelab runner image's
 # `ARG DEVBOX_VERSION` — homelab's Renovate moves both as the `devbox CLI` group.
-FROM jetpackio/devbox:0.23.1
+FROM jetpackio/devbox:0.23.2
 
 USER root
 # procps: `ps`, which Claude Code's process-tree kill needs (the nix package used to carry its own).
